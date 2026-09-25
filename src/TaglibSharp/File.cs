@@ -1255,7 +1255,9 @@ namespace TagLib
 		{
 			string ext = string.Empty;
 
-			int index = abstraction.Name.LastIndexOf (".") + 1;
+			// The char overload is ordinal. The string overload is culture-sensitive: under Thai
+			// collation (ICU) the period is ignorable, so the extension would come out empty.
+			int index = abstraction.Name.LastIndexOf ('.') + 1;
 
 			if (index >= 1 && index < abstraction.Name.Length)
 				ext = abstraction.Name.Substring (index, abstraction.Name.Length - index);
