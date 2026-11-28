@@ -507,6 +507,37 @@ public class Mpeg4Test
 	}
 
 	[TestMethod]
+	public void SetDashBoxesWritesOneNamedAtomForMultipleValues ()
+	{
+		using var File = CreateFile (out var Source);
+		var Tag = (TagLib.Mpeg4.AppleTag)File.GetTag (TagTypes.Apple);
+		string[] ValuesList = { "First", "Second" };
+		Tag.SetDashBoxes ("org.example", "credits", ValuesList);
+		File.Save ();
+
+		using var ReopenedFile = new TagLib.Mpeg4.File (Source, ReadStyle.None);
+		var ReopenedTag = (TagLib.Mpeg4.AppleTag)ReopenedFile.GetTag (TagTypes.Apple);
+		Assert.AreEqual (1, ReopenedTag.Count (box => box.BoxType == "----"));
+		var DashBox = ReopenedTag.Single (box => box.BoxType == "----");
+		CollectionAssert.AreEqual (new[] { "mean", "name", "data", "data" },
+			DashBox.Children.Select (box => box.BoxType.ToString ()).ToArray ());
+		CollectionAssert.AreEqual (ValuesList, ReopenedTag.GetDashBoxes ("org.example", "credits"));
+	}
+
+	[TestMethod]
+	public void SetDashBoxesWithNoValuesLeavesNoAtomForThatName ()
+	{
+		var Tag = new TagLib.Mpeg4.AppleTag (new TagLib.Mpeg4.IsoUserDataBox ());
+		Tag.SetDashBox ("org.example", "other", "Keep");
+		Tag.SetDashBoxes ("org.example", "credits", Array.Empty<string> ());
+		Assert.IsNull (Tag.GetDashBoxes ("org.example", "credits"));
+		Tag.SetDashBoxes ("org.example", "credits", new[] { "First" });
+		Tag.SetDashBoxes ("org.example", "credits", Array.Empty<string> ());
+		Assert.IsNull (Tag.GetDashBoxes ("org.example", "credits"));
+		Assert.AreEqual ("Keep", Tag.GetDashBox ("org.example", "other"));
+	}
+
+	[TestMethod]
 	public void TestMusicBrainzArtistID ()
 	{
 		var file = CreateFile (out var abst);

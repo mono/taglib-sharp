@@ -479,17 +479,17 @@ namespace TagLib.Mpeg4
 		/// <param name="datastring">String values specifying text for data boxes</param>
 		public void SetDashBoxes (string meanstring, string namestring, string[] datastring)
 		{
-			List<AppleDataBox> data_boxes = GetDashAtoms (meanstring, namestring);
-
-			// If we did find a data_box and we have an empty datastring we should
-			// remove the entire dash box.
-			if (data_boxes != null && string.IsNullOrEmpty (datastring[0])) {
+			// Remove the entire dash box when its values are cleared
+			if (datastring.Length == 0 || string.IsNullOrEmpty (datastring[0])) {
 				AppleAnnotationBox dash_box = GetParentDashBox (meanstring, namestring);
-				dash_box.ClearChildren ();
-				ilst_box.RemoveChild (dash_box);
+				if (dash_box != null) {
+					dash_box.ClearChildren ();
+					ilst_box.RemoveChild (dash_box);
+				}
 				return;
 			}
 
+			List<AppleDataBox> data_boxes = GetDashAtoms (meanstring, namestring);
 			if (data_boxes != null && data_boxes.Count == datastring.Length) {
 				for (int i = 0; i < data_boxes.Count; i++)
 					data_boxes[i].Text = datastring[i];
@@ -502,20 +502,19 @@ namespace TagLib.Mpeg4
 				}
 
 				var whole_box = new AppleAnnotationBox (BoxType.DASH);
-				foreach (var text in datastring)
-				{
+				var amean_box = new AppleAdditionalInfoBox (BoxType.Mean, 0, 1);
+				var aname_box = new AppleAdditionalInfoBox (BoxType.Name, 0, 1);
+				amean_box.Text = meanstring;
+				aname_box.Text = namestring;
+				whole_box.AddChild (amean_box);
+				whole_box.AddChild (aname_box);
+				foreach (var text in datastring) {
 					//Create the new boxes, should use 1 for text as a flag
-					var amean_box = new AppleAdditionalInfoBox (BoxType.Mean, 0, 1);
-					var aname_box = new AppleAdditionalInfoBox (BoxType.Name, 0, 1);
 					var adata_box = new AppleDataBox (BoxType.Data, 1);
-					amean_box.Text = meanstring;
-					aname_box.Text = namestring;
 					adata_box.Text = text;
-					whole_box.AddChild (amean_box);
-					whole_box.AddChild (aname_box);
 					whole_box.AddChild (adata_box);
-					ilst_box.AddChild (whole_box);
 				}
+				ilst_box.AddChild (whole_box);
 			}
 		}
 
