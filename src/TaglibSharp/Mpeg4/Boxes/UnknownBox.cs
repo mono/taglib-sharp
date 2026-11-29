@@ -69,6 +69,8 @@ namespace TagLib.Mpeg4
 			if (file == null)
 				throw new ArgumentNullException (nameof (file));
 
+			// BoxHeader leaves the file positioned past the header it read, not at the data.
+			file.Seek (DataPosition);
 			data = file.ReadBlock (DataSize > 0 ? DataSize : 0);
 		}
 
