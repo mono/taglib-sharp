@@ -111,6 +111,61 @@ public class M4aFormatTest : IFormatTest
 	}
 
 	[TestMethod]
+	public void UnknownUdtaChildSurvivesSave ()
+	{
+		// sample_chpl.m4a is ffmpeg output with a Nero 'chpl' box in moov/udta beside meta.
+		// TagLib# has no class for chpl, so it is an UnknownBox and must be rewritten unchanged.
+		var source = TestPath.Samples + "sample_chpl.m4a";
+		var tmp = TestPath.SamplesTmp + "tmpwrite_chpl.m4a";
+		Directory.CreateDirectory (Path.GetDirectoryName (tmp));
+		System.IO.File.Copy (source, tmp, true);
+
+		var expected = ReadUdtaChild (System.IO.File.ReadAllBytes (source), "chpl");
+		Assert.IsNotNull (expected, "#1");
+
+		var original = new Mpeg4TestFile (source);
+		var chpl = original.UdtaBoxes.SelectMany (u => u.Children).OfType<UnknownBox> ()
+			.Single (b => b.BoxType == (ReadOnlyByteVector)"chpl");
+		CollectionAssert.AreEqual (expected, chpl.Data.Data, "#2");
+
+		var file = TagLib.File.Create (tmp);
+		file.Tag.Performers = ["Artist"];
+		file.Tag.AlbumArtists = ["Album Artist"];
+		file.Tag.Album = "Album";
+		file.Save ();
+
+		CollectionAssert.AreEqual (expected, ReadUdtaChild (System.IO.File.ReadAllBytes (tmp), "chpl"), "#3");
+		Assert.AreEqual ("Album", TagLib.File.Create (tmp).Tag.Album, "#4");
+	}
+
+	// Returns the payload of the first box of the given type in moov/udta, read straight from the bytes.
+	static byte[] ReadUdtaChild (byte[] data, string type)
+	{
+		static int Size (byte[] d, int o) => (d[o] << 24) | (d[o + 1] << 16) | (d[o + 2] << 8) | d[o + 3];
+		static bool Is (byte[] d, int o, string t) => System.Text.Encoding.ASCII.GetString (d, o + 4, 4) == t;
+
+		int Find (int start, int end, string t)
+		{
+			for (int o = start; o + 8 <= end; o += Size (data, o)) {
+				if (Size (data, o) < 8)
+					return -1;
+				if (Is (data, o, t))
+					return o;
+			}
+			return -1;
+		}
+
+		var moov = Find (0, data.Length, "moov");
+		if (moov < 0)
+			return null;
+		var udta = Find (moov + 8, moov + Size (data, moov), "udta");
+		if (udta < 0)
+			return null;
+		var box = Find (udta + 8, udta + Size (data, udta), type);
+		return box < 0 ? null : data.Skip (box + 8).Take (Size (data, box) - 8).ToArray ();
+	}
+
+	[TestMethod]
 	public void TestCorruptionResistance ()
 	{
 		StandardTests.TestCorruptionResistance (TestPath.Samples + "corrupt/a.m4a");
