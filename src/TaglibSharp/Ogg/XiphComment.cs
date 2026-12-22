@@ -48,6 +48,25 @@ namespace TagLib.Ogg
 		readonly Dictionary<string, string[]> field_list = new Dictionary<string, string[]> ();
 
 		/// <summary>
+		///    The comments as read, in order, so that fields which are
+		///    not changed are written back exactly, including empty
+		///    values, comments without '=', and the case of keys.
+		/// </summary>
+		readonly List<string> raw_comments = new List<string> ();
+
+		/// <summary>
+		///    Upper case keys changed since reading, in the order they
+		///    were first changed.
+		/// </summary>
+		readonly List<string> modified_keys = new List<string> ();
+
+		void MarkModified (string key)
+		{
+			if (!modified_keys.Contains (key))
+				modified_keys.Add (key);
+		}
+
+		/// <summary>
 		///    Contains the vendor ID.
 		/// </summary>
 		string vendor_id;
@@ -243,6 +262,8 @@ namespace TagLib.Ogg
 			else
 				field_list.Add (key, result.ToArray ());
 
+			MarkModified (key);
+
 			// Update picture state if this field name is a picture field
 			ResetPicturesState (key);
 		}
@@ -266,6 +287,7 @@ namespace TagLib.Ogg
 			key = key.ToUpper (CultureInfo.InvariantCulture);
 
 			field_list.Remove (key);
+			MarkModified (key);
 
 			// Update picture state if this field name is a picture field
 			ResetPicturesState (key);
@@ -306,20 +328,36 @@ namespace TagLib.Ogg
 
 			// Add the number of fields.
 
-			data.Add (ByteVector.FromUInt (FieldCount, false));
-
-			foreach (KeyValuePair<string, string[]> entry in field_list) {
-				// And now iterate over the values of the
-				// current list.
-
-				foreach (string value in entry.Value) {
-					ByteVector field_data = ByteVector.FromString (entry.Key, StringType.UTF8);
-					field_data.Add ((byte)'=');
-					field_data.Add (ByteVector.FromString (value, StringType.UTF8));
-
-					data.Add (ByteVector.FromUInt ((uint)field_data.Count, false));
-					data.Add (field_data);
+			// Comments that were read are kept in place. A changed
+			// field takes the place of its first comment, keeping
+			// the key's case, and fields that were not read are
+			// added at the end.
+			var comments = new List<string> ();
+			var written = new HashSet<string> ();
+			foreach (string comment in raw_comments) {
+				int separator = comment.IndexOf ('=');
+				string key = separator < 0 ? null : comment.Substring (0, separator).ToUpper (CultureInfo.InvariantCulture);
+				if (key == null || !modified_keys.Contains (key)) {
+					comments.Add (comment);
+					continue;
 				}
+				if (!written.Add (key))
+					continue;
+				if (field_list.TryGetValue (key, out var values))
+					foreach (string value in values)
+						comments.Add (comment.Substring (0, separator) + "=" + value);
+			}
+			foreach (string key in modified_keys)
+				if (!written.Contains (key) && field_list.TryGetValue (key, out var values))
+					foreach (string value in values)
+						comments.Add (key + "=" + value);
+
+			data.Add (ByteVector.FromUInt ((uint)comments.Count, false));
+
+			foreach (string comment in comments) {
+				ByteVector field_data = ByteVector.FromString (comment, StringType.UTF8);
+				data.Add (ByteVector.FromUInt ((uint)field_data.Count, false));
+				data.Add (field_data);
 			}
 
 			// Append the "framing bit".
@@ -427,6 +465,7 @@ namespace TagLib.Ogg
 
 				string comment = data.ToString (StringType.UTF8, pos, comment_length);
 				pos += comment_length;
+				raw_comments.Add (comment);
 
 				int comment_separator_position = comment.IndexOf ('=');
 
@@ -446,6 +485,9 @@ namespace TagLib.Ogg
 					SetField (key, value);
 				}
 			}
+
+			// Fields read here are not changes
+			modified_keys.Clear ();
 		}
 
 		#endregion
@@ -505,8 +547,10 @@ namespace TagLib.Ogg
 		void StorePictures ()
 		{
 			// Remove all picture fields
-			foreach (string pictureField in PICTURE_FIELDS)
+			foreach (string pictureField in PICTURE_FIELDS) {
 				field_list.Remove (pictureField);
+				MarkModified (pictureField);
+			}
 
 			// Store the pictures array in METADATA_BLOCK_PICTURE
 			if (pictures != null && pictures.Length > 0) {
@@ -517,6 +561,7 @@ namespace TagLib.Ogg
 				}
 
 				field_list.Add ("METADATA_BLOCK_PICTURE", flacPictures);
+				MarkModified ("METADATA_BLOCK_PICTURE");
 			}
 
 			// The picture fields are now up to date with the pictures array
@@ -1716,6 +1761,8 @@ namespace TagLib.Ogg
 		public override void Clear ()
 		{
 			field_list.Clear ();
+			raw_comments.Clear ();
+			modified_keys.Clear ();
 
 			// clear pictures
 			pictures = new IPicture[0];
